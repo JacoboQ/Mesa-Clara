@@ -1,0 +1,95 @@
+<!doctype html><html lang="es-CO"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mesa Clara · Mercado y presupuesto</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3fa;color:#142546;font:16px system-ui,sans-serif}header,main{max-width:1040px;margin:auto;padding:24px}header{display:flex;justify-content:space-between;align-items:center;font-weight:750}header span{display:inline-grid;place-items:center;background:#244cc4;color:white;width:38px;height:38px;border-radius:12px;margin-right:8px}h1{font-size:clamp(34px,6vw,60px);line-height:1.02;margin:8px 0 18px;letter-spacing:-.045em}h2{margin:0 0 14px;font-size:23px}h3{margin:0 0 5px}p{line-height:1.48;margin:8px 0 14px}.hero{background:#142546;color:white;padding:30px;border-radius:26px;display:grid;grid-template-columns:1.35fr 1fr;gap:20px}.hero small{color:#a9c3ff}.balance{align-self:center;background:#223963;padding:20px;border-radius:16px}.balance strong{font-size:38px;display:block;margin:5px 0 14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px;align-items:start}.card{background:white;border:1px solid #d9e1f0;padding:22px;border-radius:20px}label{display:block;font-weight:650}input,select,button{font:inherit;max-width:100%;min-height:44px;border-radius:9px;padding:8px 12px}input,select{background:white;border:1px solid #7888a4;color:#142546}input[type=number]{width:130px}button{background:#244cc4;color:white;border:0;font-weight:700;cursor:pointer}button.secondary{background:#e8efff;color:#203b88}button:disabled{opacity:.55;cursor:default}:focus-visible{outline:3px solid #5681ff;outline-offset:3px}.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.checks{display:flex;flex-wrap:wrap;gap:8px}.checks label{display:flex;align-items:center;padding:0 10px;border-radius:9px;background:#eff3fa}.line{padding:8px 0;border-bottom:1px solid #e5eaf4}.line label{flex:1}.muted{color:#4d5f7d}.warning{color:#a12916;font-weight:700}.balance .warning{color:#ffd2b9}#status{min-height:25px;font-weight:700}ul{padding-left:20px}@media(max-width:680px){header,main{padding:14px}.grid,.hero{grid-template-columns:1fr}.card,.hero{padding:17px}}
+</style>
+<header><div><span aria-hidden="true">MC</span>Mesa Clara</div><button id="reset" class="secondary">Reiniciar demo</button></header>
+<main>
+<section class="hero"><div><small>Presupuesto de alimentación</small><h1>¿Qué cocino hoy?</h1><p>Elige con lo que tienes y revisa cuánto te queda antes del mercado.</p></div><div class="balance"><div>Saldo disponible</div><strong id="available"></strong><div id="projection" aria-live="polite"></div></div></section>
+<p id="status" role="status"></p>
+<div class="grid">
+<section class="card"><h2>1. Despensa</h2><p class="muted">Marca los ingredientes que ya tienes.</p><div id="pantry" class="checks"></div></section>
+<section class="card"><h2>2. ¿Qué cocino?</h2><label for="recipe">Comida para una persona</label><select id="recipe"></select><p id="ingredients"></p><p id="method" class="muted"></p><button id="build">Armar lista de faltantes</button></section>
+<section class="card"><h2>3. Mercado</h2><p class="muted">Edita los precios estimados en COP o quita lo que puedas aplazar.</p><div id="list"></div><form id="extra" class="row"><input id="item" required maxlength="45" placeholder="Ej. Banano" aria-label="Ingrediente adicional"><button class="secondary">Agregar</button></form><p id="total"></p><form id="buy" class="row"><label for="paid">Total pagado (COP)</label><input id="paid" type="number" min="1" max="100000000" required><button id="buyButton">Registrar compra</button></form></section>
+<section class="card"><h2>4. Presupuesto</h2><form id="budgetForm" class="row"><label for="budget">Presupuesto del período (COP)</label><input id="budget" type="number" min="0" max="100000000" required><button class="secondary">Guardar</button></form><p class="muted">Cambiar el presupuesto conserva los gastos del período. La demo no cierra períodos automáticamente.</p><h3>Gastos registrados</h3><ul id="expenses"></ul></section>
+</div><p class="muted">Prototipo académico. Precios de ejemplo, editables. Los cambios se conservan en este navegador.</p>
+</main>
+<script>
+const foods={Arroz:3500,Huevos:4500,Tomate:4000,Aguacate:7500,Queso:6500,Pasta:5000,Atún:8500,Tortillas:5500,Cebolla:2500};
+const recipes=[
+ {name:'Arroz con huevo y aguacate', items:['Arroz','Huevos','Tomate','Aguacate','Queso'], method:'Cocina el arroz, prepara el huevo y acompaña con tomate, queso y aguacate.'},
+ {name:'Pasta con atún y tomate', items:['Pasta','Atún','Tomate','Cebolla'], method:'Cocina la pasta. Mezcla con tomate, cebolla sofrita y atún.'},
+ {name:'Tortilla de huevo y queso', items:['Tortillas','Huevos','Queso','Tomate'], method:'Prepara el huevo, calienta la tortilla y agrega el queso y el tomate.'}
+];
+const seed=()=>({budget:80000,pantry:['Arroz','Huevos'],recipe:0,list:[],expenses:[{label:'Compra anterior (demo)',amount:25000}]});
+const validAmount=(value,min=0)=>Number.isSafeInteger(value)&&value>=min&&value<=100000000;
+const validEntry=(entry,min)=>entry&&typeof entry.label==='string'&&entry.label.trim()&&validAmount(entry.amount,min);
+function loadState(){
+  try{
+    const saved=JSON.parse(localStorage.getItem('mesa-clara-v1'));
+    if(saved&&validAmount(saved.budget)&&Number.isInteger(saved.recipe)&&recipes[saved.recipe]
+      &&Array.isArray(saved.pantry)&&saved.pantry.every(name=>Object.hasOwn(foods,name))
+      &&Array.isArray(saved.list)&&saved.list.every(item=>validEntry(item,0))
+      &&Array.isArray(saved.expenses)&&saved.expenses.every(item=>validEntry(item,1))) return saved;
+  }catch{}
+  return seed();
+}
+let state=loadState();
+const el=id=>document.getElementById(id);
+const money=value=>new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(value);
+const sum=items=>items.reduce((a,v)=>a+v.amount,0);
+const btn=(label,handler)=>{const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=label;b.addEventListener('click',handler);return b};
+function persist(message){try{localStorage.setItem('mesa-clara-v1',JSON.stringify(state))}catch{message+=' El navegador no pudo guardar los cambios.'}el('status').textContent=message}
+function metrics(){
+ const available=state.budget-sum(state.expenses), cost=sum(state.list), projected=available-cost;
+ el('available').textContent=money(available);
+ el('projection').textContent=state.list.length?'Saldo después de esta compra: '+money(projected):'Arma una lista para calcular el saldo proyectado.';
+ el('projection').className=state.list.length&&projected<0?'warning':'';
+ el('total').textContent='Total estimado: '+money(cost)+(state.list.length&&projected<0?' · Supera tu presupuesto.':'');
+ el('total').className=state.list.length&&projected<0?'warning':'';
+ el('buyButton').disabled=!state.list.length;
+}
+function renderRecipe(){
+ const recipe=recipes[state.recipe], missing=recipe.items.filter(name=>!state.pantry.includes(name));
+ el('ingredients').textContent=missing.length?'Te falta: '+missing.join(', '):'Tienes todos los ingredientes.';
+ el('method').textContent=recipe.method;
+}
+function render(){
+ el('pantry').replaceChildren();
+ for(const name of Object.keys(foods)){
+  const label=document.createElement('label'), check=document.createElement('input');
+  check.type='checkbox';check.checked=state.pantry.includes(name);
+  check.onchange=()=>{state.pantry=check.checked?[...state.pantry,name]:state.pantry.filter(item=>item!==name);persist('Despensa actualizada. Puedes volver a armar la lista.');renderRecipe()};
+  label.append(check,document.createTextNode(name));el('pantry').append(label);
+ }
+ el('recipe').value=state.recipe;renderRecipe();
+ el('list').replaceChildren();
+ if(!state.list.length)el('list').textContent='Tu lista está vacía.';
+ for(const item of state.list){
+  const row=document.createElement('div'), label=document.createElement('label'), price=document.createElement('input');
+  row.className='row line';label.textContent=item.label;
+  price.type='number';price.min=0;price.max=100000000;price.value=item.amount;price.setAttribute('aria-label','Precio de '+item.label);
+  price.onchange=()=>{if(price.value===''||!price.checkValidity()){price.value=item.amount;return}item.amount=Number(price.value);persist('Precio actualizado.');metrics();el('paid').value=sum(state.list)||''};
+  const remove=btn('Quitar',()=>{state.list=state.list.filter(entry=>entry!==item);persist(item.label+' se quitó de la lista.');render();el('item').focus()});
+  remove.setAttribute('aria-label','Quitar '+item.label);row.append(label,price,remove);el('list').append(row);
+ }
+ el('budget').value=state.budget;el('paid').value=sum(state.list)||'';
+ el('expenses').replaceChildren();
+ for(const expense of state.expenses){
+  const li=document.createElement('li');li.textContent=expense.label+' · '+money(expense.amount);el('expenses').append(li);
+ }
+ metrics();
+}
+for(const [id,recipe] of recipes.entries())el('recipe').add(new Option(recipe.name,id));
+el('recipe').onchange=()=>{state.recipe=Number(el('recipe').value);persist('Comida seleccionada.');renderRecipe()};
+el('build').onclick=()=>{
+  if(state.list.length&&!confirm('¿Reemplazar la lista actual y sus precios editados?'))return;
+  state.list=recipes[state.recipe].items.filter(name=>!state.pantry.includes(name)).map(label=>({label,amount:foods[label]}));persist(state.list.length?'Lista armada con los faltantes.':'Tienes todo para esta comida.');render()};
+el('extra').onsubmit=event=>{event.preventDefault();const label=el('item').value.trim();if(!label){el('status').textContent='Escribe el nombre del ingrediente.';return;}if(state.list.some(item=>item.label.toLowerCase()===label.toLowerCase())){persist('Ese ingrediente ya está en la lista.');return}state.list.push({label,amount:0});el('item').value='';persist('Ingrediente agregado. Edita su precio.');render()};
+el('budgetForm').onsubmit=event=>{event.preventDefault();state.budget=Number(el('budget').value);persist('Presupuesto actualizado.');metrics()};
+el('buy').onsubmit=event=>{event.preventDefault();const amount=Number(el('paid').value);
+  if(!state.list.length||!validAmount(amount,1)||!el('buy').reportValidity())return;
+  if(amount>state.budget-sum(state.expenses)&&!confirm('Esta compra dejará el saldo en negativo. ¿Registrar el gasto?'))return;
+  state.expenses.push({label:'Mercado',amount});state.list=[];persist('Compra registrada. Saldo actualizado.');render()};
+el('reset').onclick=()=>{if(confirm('¿Restaurar los datos de ejemplo y borrar los cambios de esta demo?')){state=seed();persist('Demo reiniciada.');render()}};
+render();
+</script></html>
